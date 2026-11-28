@@ -125,7 +125,25 @@ npm install
 
 ## Contributing
 
-Feel free to fork this repository and submit pull requests for any improvements.
+Contributions are welcome, including bug fixes, documentation updates, and new features.
+
+1. Fork this repository to your GitHub account.
+2. Clone your fork and create a branch for your change:
+   ```bash
+   git clone https://github.com/sihhao/GoStartHub.git
+   cd GoStartHub
+   git checkout -b docs/improve-readme
+   ```
+3. Make your changes and check that any updated instructions are accurate. For code changes, run `npm run lint` and `npm run build`.
+4. Commit using an email address associated with your GitHub account (your GitHub-provided no-reply address also works), then push your branch:
+   ```bash
+   git add README.md
+   git commit -m "docs: improve contribution instructions"
+   git push -u origin docs/improve-readme
+   ```
+5. Open a pull request from your branch to this repository's default branch. Describe what changed and how you checked it.
+
+GitHub generates the repository's Contributors list from commit history. An eligible commit must be merged into the default branch and attributed to your GitHub account; adding a name to this README alone does not add someone to that list.
 
 ## License
 

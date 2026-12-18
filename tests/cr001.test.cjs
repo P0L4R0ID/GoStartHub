@@ -4,6 +4,28 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
+const { validateTestDatabaseTarget } = require('./cr001-safety.cjs');
+
+test('safety guard rejects unsafe targets before any connection', () => {
+    const ref = 'a'.repeat(20);
+    const digest = createHash('sha256').update(ref).digest('hex');
+    const direct = `postgresql://postgres:fake@db.${ref}.supabase.co:5432/postgres`;
+    const pooler = `postgresql://postgres.${ref}:fake@aws-0-region.pooler.supabase.com:5432/postgres`;
+    assert.equal(validateTestDatabaseTarget(direct, ref, digest), direct);
+    assert.equal(validateTestDatabaseTarget(pooler, ref, digest), pooler);
+    assert.throws(() => validateTestDatabaseTarget(direct, ref), /independently approved/);
+    assert.throws(() => validateTestDatabaseTarget(direct, undefined, digest), /independently approved/);
+    for (const unsafe of [
+        undefined, 'not a URL', direct.replace('postgresql:', 'https:'),
+        direct.replace(ref, 'b'.repeat(20)), pooler.replace(ref, 'b'.repeat(20)),
+        pooler.replace('5432', '6543'), direct.replace('supabase.co', 'supabase.co.example.invalid'),
+        direct.replace(':fake', ''), direct.replace('/postgres', '/other'),
+        direct + '?host=example.invalid', direct + '#fragment',
+    ]) {
+        assert.throws(() => validateTestDatabaseTarget(unsafe, ref, digest));
+    }
+});
 
 // Execute the actual route, substituting only its infrastructure dependencies.
 function loadRoute(prisma, user) {
@@ -108,37 +130,61 @@ test('TC-006: concurrent handler calls create one relationship (serialized fake)
 });
 
 test('TC-002/TC-006: isolated PostgreSQL rollback and concurrency', {
-    skip: !process.env.CR001_TEST_DATABASE_URL && 'CR001_TEST_DATABASE_URL unavailable; real database verification not performed',
-}, async () => {
-    // Explicit opt-in; never fall back to the application DATABASE_URL.
-    const url = new URL(process.env.CR001_TEST_DATABASE_URL);
-    assert.match(url.pathname, /cr001_test/i, 'Use a dedicated cr001_test database');
+    skip: process.env.CR001_RUN_POSTGRES !== '1' && 'Enable explicitly with CR001_RUN_POSTGRES=1',
+}, async (t) => {
+    const url = validateTestDatabaseTarget(process.env.CR001_TEST_DATABASE_URL, process.env.GOSTARTHUB_TEST_PROJECT_REF);
     const { PrismaClient } = require('@prisma/client');
-    const db = new PrismaClient({ datasources: { db: { url: url.href } } });
-    const suffix = require('node:crypto').randomUUID();
-    let mentor, startup;
+    const db = new PrismaClient({ datasources: { db: { url } } });
+    const suffix = randomUUID();
+    const mentorId = randomUUID();
+    const startupId = randomUUID();
+    const requestId = randomUUID();
+    let failureCode;
     try {
-        mentor = await db.user.create({ data: { email: `cr001-${suffix}@example.invalid`, password: 'test-only', role: 'MENTOR' } });
-        startup = await db.startup.create({ data: { title: suffix, description: 'Test', category: 'Test', stage: 'Test', projectType: 'Individual', contactLinkedIn: '', contactEmail: 'test@example.invalid', teamMembers: '[]', pitchDeck: '' } });
-        const request = await db.mentorshipRequest.create({ data: { mentorId: mentor.id, startupId: startup.id, initiatedBy: 'STARTUP' } });
+        const mentor = await db.user.create({ data: { id: mentorId, email: `cr001-${suffix}@example.invalid`, password: 'test-only', role: 'MENTOR' } });
+        await db.startup.create({ data: { id: startupId, title: suffix, description: 'Test', category: 'Test', stage: 'Test', projectType: 'Individual', contactLinkedIn: '', contactEmail: 'test@example.invalid', teamMembers: '[]', pitchDeck: '' } });
+        const request = await db.mentorshipRequest.create({ data: { id: requestId, mentorId, startupId, initiatedBy: 'STARTUP' } });
         const failing = {
             mentorshipRequest: db.mentorshipRequest,
             $transaction: callback => db.$transaction(tx => callback({
                 mentorshipRequest: tx.mentorshipRequest,
                 // Actual database foreign-key failure after the conditional update.
-                mentorshipRelationship: { create: ({ data }) => tx.mentorshipRelationship.create({ data: { ...data, mentorId: `missing-${suffix}` } }) },
+                mentorshipRelationship: { create: async ({ data }) => {
+                    try {
+                        return await tx.mentorshipRelationship.create({ data: { ...data, mentorId: `missing-${suffix}` } });
+                    } catch (error) {
+                        failureCode = error.code;
+                        throw error;
+                    }
+                } },
             })),
         };
         assert.equal((await loadRoute(failing, mentor)(request.id)).status, 500);
+        assert.equal(failureCode, 'P2003');
         assert.equal((await db.mentorshipRequest.findUniqueOrThrow({ where: { id: request.id } })).status, 'PENDING');
-        assert.equal(await db.mentorshipRelationship.count({ where: { startupId: startup.id } }), 0);
+        assert.equal(await db.mentorshipRelationship.count({ where: { startupId } }), 0);
+        t.diagnostic('Rollback: HTTP 500 from P2003, request PENDING, zero relationships');
         const accept = loadRoute(db, mentor);
         const results = await Promise.all([accept(request.id), accept(request.id)]);
         assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
-        assert.equal(await db.mentorshipRelationship.count({ where: { startupId: startup.id } }), 1);
+        assert.equal(results.find(result => result.status === 200).body.relationship.status, 'ACTIVE');
+        assert.equal(await db.mentorshipRelationship.count({ where: { startupId, mentorId, status: 'ACTIVE' } }), 1);
+        assert.equal(await db.mentorshipRelationship.count({ where: { startupId } }), 1);
+        assert.equal((await db.mentorshipRequest.findUniqueOrThrow({ where: { id: requestId } })).status, 'ACCEPTED');
+        t.diagnostic('Concurrency: HTTP 200 and 409, one ACTIVE relationship, request ACCEPTED');
     } finally {
-        if (startup) await db.startup.delete({ where: { id: startup.id } });
-        if (mentor) await db.user.delete({ where: { id: mentor.id } });
-        await db.$disconnect();
+        try {
+            await db.$transaction([
+                db.startup.deleteMany({ where: { id: startupId, title: suffix } }),
+                db.user.deleteMany({ where: { id: mentorId, email: `cr001-${suffix}@example.invalid` } }),
+            ]);
+            assert.equal(await db.user.count({ where: { id: mentorId } }), 0);
+            assert.equal(await db.startup.count({ where: { id: startupId } }), 0);
+            assert.equal(await db.mentorshipRequest.count({ where: { id: requestId } }), 0);
+            assert.equal(await db.mentorshipRelationship.count({ where: { startupId } }), 0);
+            t.diagnostic('Cleanup verified: zero disposable users, startups, requests and relationships remain');
+        } finally {
+            await db.$disconnect();
+        }
     }
 });

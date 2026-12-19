@@ -587,7 +587,7 @@ export default function SubmitStartupPage() {
                                                     {pitchDeck ? pitchDeck.name : 'Upload Pitch Deck'}
                                                 </h3>
                                                 <p className="text-sm text-blue-700/80">
-                                                    {pitchDeck ? 'File selected' : 'PDF Format (Max 10MB)'} <span className="text-red-500">*</span>
+                                                    {pitchDeck ? 'File selected' : 'PDF Format (Max 2MB)'} <span className="text-red-500">*</span>
                                                 </p>
                                             </div>
                                             <Button variant="outline" className="border-blue-200 hover:bg-blue-100 text-blue-700 pointer-events-none">

@@ -2,7 +2,80 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { supabase } from '@/lib/supabase';
 import { cookies } from 'next/headers';
+// CR-002: Server-side file validation
+async function validateFile(
+    file: FormDataEntryValue | null,
+    fieldName: string,
+    fileType: 'pdf' | 'image',
+    required = false
+): Promise<string | null> {
 
+    if (file === null) {
+        return required ? `${fieldName} is required.` : null;
+    }
+
+    if (typeof file === 'string' || file.size === 0) {
+        return `${fieldName} must be a non-empty file.`;
+    }
+
+    const maxSize = fileType === 'pdf'
+        ? 2_000_000
+        : 1_000_000;
+
+    if (file.size > maxSize) {
+        return `${fieldName} exceeds the maximum size of ${
+            fileType === 'pdf' ? '2 MB' : '1 MB'
+        }.`;
+    }
+
+    const dotIndex = file.name.lastIndexOf('.');
+
+    const extension = dotIndex > 0
+    ? file.name.slice(dotIndex + 1).toLowerCase()
+    : '';
+    const mimeType = file.type.toLowerCase();
+
+    const header = Buffer.from(
+        await file.slice(0, 8).arrayBuffer()
+    );
+
+    const isPDF =
+        header.subarray(0, 5).equals(Buffer.from('%PDF-'));
+
+    const isPNG =
+        header.equals(
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+        );
+
+    const isJPEG =
+        header[0] === 0xFF &&
+        header[1] === 0xD8 &&
+        header[2] === 0xFF;
+
+    if (fileType === 'pdf') {
+        if (extension !== 'pdf' ||
+            mimeType !== 'application/pdf' ||
+            !isPDF) {
+            return `${fieldName} must be a valid PDF file.`;
+        }
+    } else {
+        const validPNG =
+            extension === 'png' &&
+            mimeType === 'image/png' &&
+            isPNG;
+
+        const validJPEG =
+            (extension === 'jpg' || extension === 'jpeg') &&
+            mimeType === 'image/jpeg' &&
+            isJPEG;
+
+        if (!validPNG && !validJPEG) {
+            return `${fieldName} must be a valid PNG or JPEG file.`;
+        }
+    }
+
+    return null;
+}
 export async function POST(request: Request) {
     try {
         const formData = await request.formData();
@@ -30,8 +103,31 @@ export async function POST(request: Request) {
         const demoVideoUrl = formData.get('demoVideoUrl') as string | null;
         const university = formData.get('university') as string | null;
 
-        if (!pitchDeck) {
-            return NextResponse.json({ error: 'Pitch deck is required' }, { status: 400 });
+        // CR-002: Validate all files before storage upload
+        for (const field of ['pitchDeck', 'logo', 'bannerImage']) {
+            if (formData.getAll(field).length > 1) {
+                return NextResponse.json(
+                    { error: `Multiple files supplied for ${field}.` },
+                    { status: 400 }
+                );
+            }
+        }
+
+        const validationErrors = await Promise.all([
+            validateFile(pitchDeck, 'Pitch deck', 'pdf', true),
+            validateFile(logo, 'Logo', 'image'),
+            validateFile(bannerImage, 'Banner image', 'image')
+        ]);
+
+        const validationError = validationErrors.find(
+            error => error !== null
+        );
+
+        if (validationError) {
+            return NextResponse.json(
+                { error: validationError },
+                { status: 400 }
+            );
         }
 
         // Validate teamMembers JSON
@@ -65,7 +161,7 @@ export async function POST(request: Request) {
         if (logo) {
             const logoBytes = await logo.arrayBuffer();
             const logoBuffer = Buffer.from(logoBytes);
-            const logoFilename = 'logo-' + uniqueSuffix + (logo.name.endsWith('.png') ? '.png' : '.jpg');
+            const logoFilename = 'logo-' + uniqueSuffix + (logo.type.toLowerCase() === 'image/png' ? '.png' : '.jpg');
             const logoPath = `logos/${logoFilename}`;
 
             const { error: logoUploadError } = await supabase.storage
@@ -85,7 +181,10 @@ export async function POST(request: Request) {
         if (bannerImage) {
             const bannerBytes = await bannerImage.arrayBuffer();
             const bannerBuffer = Buffer.from(bannerBytes);
-            const bannerExt = bannerImage.name.split('.').pop() || 'jpg';
+            const bannerExt =
+                bannerImage.type.toLowerCase() === 'image/png'
+                    ? 'png'
+                    : 'jpg';
             const bannerFilename = 'banner-' + uniqueSuffix + '.' + bannerExt;
             const bannerPath = `banners/${bannerFilename}`;
 

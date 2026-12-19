@@ -302,7 +302,7 @@ export default function SubmitStartupPage() {
                                                             <ImageIcon className="w-8 h-8 text-blue-600" />
                                                         </div>
                                                         <p className="text-sm font-medium text-slate-700">Click to upload logo</p>
-                                                        <p className="text-xs text-slate-400 mt-1">PNG, JPG (Max 2MB)</p>
+                                                        <p className="text-xs text-slate-400 mt-1">PNG, JPG (Max 1MB)</p>
                                                     </>
                                                 )}
                                             </div>
@@ -327,7 +327,7 @@ export default function SubmitStartupPage() {
                                                 <input
                                                     type="file"
                                                     id="bannerImage"
-                                                    accept="image/*"
+                                                    accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                                                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                                                     onChange={handleFileChange}
                                                 />
@@ -340,7 +340,7 @@ export default function SubmitStartupPage() {
                                                 ) : (
                                                     <div className="flex flex-col items-center">
                                                         <Upload className="w-6 h-6 text-slate-400 mb-2" />
-                                                        <span className="text-sm text-slate-500">Upload Banner (1200x400)</span>
+                                                        <span className="text-sm text-slate-500">Upload Banner (1200x400, Max 1MB)</span>
                                                     </div>
                                                 )}
                                             </div>

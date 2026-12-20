@@ -60,23 +60,39 @@ export async function POST(request: Request, { params }: Params) {
             );
         }
 
-        // Update request status
-        const updatedRequest = await prisma.mentorshipRequest.update({
-            where: { id },
-            data: {
-                status: 'ACCEPTED',
-                response: responseMessage || null,
-            },
+        const result = await prisma.$transaction(async (tx) => {
+            // Claim the pending request atomically before creating its relationship.
+            const claimed = await tx.mentorshipRequest.updateMany({
+                where: { id, status: 'PENDING' },
+                data: {
+                    status: 'ACCEPTED',
+                    response: responseMessage || null,
+                },
+            });
+
+            if (claimed.count !== 1) {
+                return null;
+            }
+
+            const updatedRequest = await tx.mentorshipRequest.findUniqueOrThrow({ where: { id } });
+            const relationship = await tx.mentorshipRelationship.create({
+                data: {
+                    mentorId: mentorshipRequest.mentorId,
+                    startupId: mentorshipRequest.startupId,
+                    status: 'ACTIVE',
+                },
+            });
+
+            return { updatedRequest, relationship };
         });
 
-        // Create mentorship relationship
-        const relationship = await prisma.mentorshipRelationship.create({
-            data: {
-                mentorId: mentorshipRequest.mentorId,
-                startupId: mentorshipRequest.startupId,
-                status: 'ACTIVE',
-            },
-        });
+        if (!result) {
+            return NextResponse.json(
+                { error: 'Only pending mentorship requests can be accepted' },
+                { status: 409 }
+            );
+        }
+        const { updatedRequest, relationship } = result;
 
         return NextResponse.json({
             message: 'Mentorship request accepted',

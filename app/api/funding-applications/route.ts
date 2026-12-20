@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { verifyUserSession} from '@/lib/auth-helpers';
 
 // GET - Fetch funding applications
 export async function GET(request: NextRequest) {
@@ -10,13 +11,54 @@ export async function GET(request: NextRequest) {
     const startupId = searchParams.get('startupId');
     const status = searchParams.get('status');
 
+    // CR-003: Verify authenticated session
+    const user = await verifyUserSession();
+
+    if (!user) {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Authentication required'
+          },
+          { status: 401 }
+      );
+    }
+
+// CR-003: Verify permitted roles
+    const role = user.role.toUpperCase();
+
+    if (role !== 'USER' && role !== 'ADMIN') {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Access denied'
+          },
+          { status: 403 }
+      );
+    }
+
     const where: any = {};
 
     if (opportunityId) {
       where.opportunityId = opportunityId;
     }
 
-    if (innovatorId) {
+// CR-003: Enforce application ownership
+    if (role === 'USER') {
+
+      if (innovatorId && innovatorId !== user.id) {
+        return NextResponse.json(
+            {
+              success: false,
+              error: 'Unauthorized application access'
+            },
+            { status: 403 }
+        );
+      }
+
+      where.innovatorId = user.id;
+
+    } else if (role === 'ADMIN' && innovatorId) {
       where.innovatorId = innovatorId;
     }
 
@@ -51,8 +93,49 @@ export async function GET(request: NextRequest) {
 // POST - Create a new funding application
 export async function POST(request: NextRequest) {
   try {
+    // CR-003: Verify authenticated session
+    const user = await verifyUserSession();
+
+    if (!user) {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Authentication required'
+          },
+          { status: 401 }
+      );
+    }
+
+    // CR-003: Only innovators can submit applications
+    if (user.role.toUpperCase() !== 'USER') {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Only innovators can submit applications'
+          },
+          { status: 403 }
+      );
+    }
+
     const body = await request.json();
-    const { startupId, opportunityId, innovatorId, innovatorName, innovatorEmail, message } = body;
+    const { startupId, opportunityId, message } = body;
+
+// CR-003: Reject conflicting applicant identity
+    if (
+        body.innovatorId !== undefined &&
+        body.innovatorId !== user.id
+    ) {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Applicant identity mismatch'
+          },
+          { status: 403 }
+      );
+    }
+
+// CR-003: Use verified account identity
+    const innovatorId = user.id;
 
     // Validation - only require core fields
     if (!opportunityId || !innovatorId || !message) {
@@ -78,14 +161,50 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // CR-003: Verify startup ownership
+    if (startupId !== undefined && startupId !== null) {
+
+      if (
+          typeof startupId !== 'string' ||
+          !startupId.trim()
+      ) {
+        return NextResponse.json(
+            {
+              success: false,
+              error: 'Invalid startup ID'
+            },
+            { status: 400 }
+        );
+      }
+
+      const startup = await prisma.startup.findFirst({
+        where: {
+          id: startupId,
+          innovatorId: user.id
+        }
+      });
+
+      if (!startup) {
+        return NextResponse.json(
+            {
+              success: false,
+              error: 'Startup ownership verification failed'
+            },
+            { status: 403 }
+        );
+      }
+    }
+
+
+
     // Create the application
     const newApplication = await prisma.fundingApplication.create({
       data: {
         opportunityId,
         startupId: startupId || null,
         innovatorId,
-        innovatorName: innovatorName || '',
-        innovatorEmail: innovatorEmail || '',
+        innovatorName: user.name || '',
+        innovatorEmail: user.email || '',
         message,
         status: 'PENDING',
         // Optional fields
@@ -124,24 +243,57 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const { id, status } = body;
 
-    if (!id || !status) {
+    // CR-003: Verify authenticated session
+    const user = await verifyUserSession();
+
+    if (!user) {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Authentication required'
+          },
+          { status: 401 }
+      );
+    }
+
+// CR-003: Restrict status updates to administrators
+    if (user.role.toUpperCase() !== 'ADMIN') {
+      return NextResponse.json(
+          {
+            success: false,
+            error: 'Administrator access required'
+          },
+          { status: 403 }
+      );
+    }
+
+    if (
+        typeof id !== 'string' ||
+        !id.trim() ||
+        typeof status !== 'string'
+    ) {
       return NextResponse.json(
         { success: false, error: 'Missing required fields: id, status' },
         { status: 400 }
       );
     }
 
-    const validStatuses = ['PENDING', 'APPROVED', 'REJECTED'];
-    if (!validStatuses.includes(status.toUpperCase())) {
+    const normalizedStatus = status.toUpperCase();
+
+    if (
+        normalizedStatus !== 'APPROVED' &&
+        normalizedStatus !== 'REJECTED' &&
+        normalizedStatus !== 'PENDING'
+    ) {
       return NextResponse.json(
-        { success: false, error: 'Invalid status. Must be PENDING, APPROVED, or REJECTED' },
-        { status: 400 }
+          { success: false, error: 'Invalid status. Must be PENDING, APPROVED, or REJECTED' },
+          { status: 400 }
       );
     }
 
     const updatedApplication = await prisma.fundingApplication.update({
-      where: { id },
-      data: { status: status.toUpperCase() },
+      where: { id: id },
+      data: { status: normalizedStatus },
     });
 
     return NextResponse.json({ success: true, data: updatedApplication });

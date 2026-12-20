@@ -433,7 +433,7 @@ export default function FundingApplicationPage() {
                     </div>
                   ) : (
                     <div className="text-center p-8 bg-slate-50 rounded-xl border border-dashed border-slate-300">
-                      <p className="text-slate-600 mb-4">You don't have any eligible projects.</p>
+                      <p className="text-slate-600 mb-4">You don&apos;t have any eligible projects.</p>
                       <Link href="/submit-startup">
                         <Button variant="outline">Create a New Startup</Button>
                       </Link>
@@ -599,7 +599,7 @@ export default function FundingApplicationPage() {
 
                   <div className="bg-blue-50/50 rounded-xl p-6 border border-blue-100">
                     <h4 className="font-semibold text-blue-900 mb-2">Proposal</h4>
-                    <p className="text-slate-600 text-sm line-clamp-6 italic">"{formData.message}"</p>
+                    <p className="text-slate-600 text-sm line-clamp-6 italic">&quot;{formData.message}&quot;</p>
                   </div>
                 </div>
               )}

@@ -299,7 +299,7 @@ export default function MentorApplyPage() {
                                             </div>
                                             <div>
                                                 <h2 className="text-2xl font-bold text-slate-900">About You</h2>
-                                                <p className="text-slate-500">Let's start with your profile.</p>
+                                                <p className="text-slate-500">Let&apos;s start with your profile.</p>
                                             </div>
                                         </div>
 

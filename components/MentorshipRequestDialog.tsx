@@ -144,7 +144,7 @@ export default function MentorshipRequestDialog({
         <DialogHeader>
           <DialogTitle>Request Mentorship from {mentorName}</DialogTitle>
           <DialogDescription>
-            Tell the mentor about yourself and what you'd like help with. Be specific about your goals.
+            Tell the mentor about yourself and what you&apos;d like help with. Be specific about your goals.
           </DialogDescription>
         </DialogHeader>
 

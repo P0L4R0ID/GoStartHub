@@ -275,7 +275,7 @@ export default function SubmitStartupPage() {
                             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
                                 <div className="text-center mb-8">
                                     <h2 className="text-2xl font-bold text-slate-900">The Essentials</h2>
-                                    <p className="text-slate-500">Let's start with the visuals of your startup.</p>
+                                    <p className="text-slate-500">Let&apos;s start with the visuals of your startup.</p>
                                 </div>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">

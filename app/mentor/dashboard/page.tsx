@@ -290,7 +290,7 @@ export default function MentorDashboardPage() {
                                                             </Badge>
                                                             {request.message && (
                                                                 <p className="text-sm text-muted-foreground mt-2">
-                                                                    "{request.message}"
+                                                                    &quot;{request.message}&quot;
                                                                 </p>
                                                             )}
                                                         </div>

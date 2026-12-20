@@ -45,6 +45,12 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Invalid team members data' }, { status: 400 });
         }
 
+        // Initialize storage inside the handler so configuration errors return JSON.
+        if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+            return NextResponse.json({ error: 'File storage is not configured. Please contact the site administrator.' }, { status: 503 });
+        }
+        const { supabase } = await import('@/lib/supabase');
+
         // Upload Pitch Deck
         const bytes = await pitchDeck.arrayBuffer();
         const buffer = Buffer.from(bytes);

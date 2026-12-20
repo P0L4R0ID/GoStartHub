@@ -97,7 +97,7 @@ export async function POST(request: Request) {
             where: { id: mentorId },
         });
 
-        if (!mentor || mentor.role !== 'mentor') {
+        if (mentor?.role.toUpperCase() !== 'MENTOR') {
             return NextResponse.json(
                 { error: 'Mentor not found' },
                 { status: 404 }

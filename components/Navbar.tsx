@@ -114,8 +114,13 @@ export default function Navbar() {
     };
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (typeof window !== 'undefined') {
+      const response = await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+      if (!response?.ok) {
+        alert('Sign-out failed. Please try again.');
+        return;
+      }
       localStorage.removeItem('dreamify_session');
       setUser(null);
       setSubscriptionTier('Free');

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { supabase } from '@/lib/supabase';
-import { cookies } from 'next/headers';
+import { verifyUserSession } from '@/lib/auth-helpers';
+
 // CR-002: Server-side file validation
 async function validateFile(
     file: FormDataEntryValue | null,
@@ -78,6 +78,11 @@ async function validateFile(
 }
 export async function POST(request: Request) {
     try {
+        const user = await verifyUserSession();
+        if (!user) {
+            return NextResponse.json({ error: 'Please sign in before submitting your startup.' }, { status: 401 });
+        }
+
         const formData = await request.formData();
 
         // Extract fields
@@ -136,6 +141,12 @@ export async function POST(request: Request) {
         } catch (e) {
             return NextResponse.json({ error: 'Invalid team members data' }, { status: 400 });
         }
+
+        // Initialize storage inside the handler so configuration errors return JSON.
+        if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+            return NextResponse.json({ error: 'File storage is not configured. Please contact the site administrator.' }, { status: 503 });
+        }
+        const { supabase } = await import('@/lib/supabase');
 
         // Upload Pitch Deck
         const bytes = await pitchDeck.arrayBuffer();
@@ -200,12 +211,8 @@ export async function POST(request: Request) {
             }
         }
 
-        // Read user ID from cookie
-        const cookieStore = cookies();
-        const innovatorId = cookieStore.get('gostarthub_user_id')?.value;
-
         // Save to database
-        const startup = await prisma.startup.create({
+        await prisma.startup.create({
             data: {
                 title,
                 description,
@@ -230,7 +237,7 @@ export async function POST(request: Request) {
                 university,
 
                 status: 'PENDING',
-                innovatorId: innovatorId || undefined // Save innovatorId if available
+                innovatorId: user.id
             }
         });
 
@@ -238,10 +245,10 @@ export async function POST(request: Request) {
             { message: 'Your startup has been submitted successfully and is pending approval.' },
             { status: 200 }
         );
-    } catch (error: any) {
+    } catch (error) {
         console.error('Submission error:', error);
         return NextResponse.json(
-            { error: 'Failed to submit startup: ' + error.message },
+            { error: 'Failed to submit startup. Please try again later.' },
             { status: 500 }
         );
     }

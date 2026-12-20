@@ -1,12 +1,7 @@
-import { cookies } from 'next/headers';
-
-const ADMIN_COOKIE_NAME = 'gostarthub_admin_session';
-
+import { createUserSession, deleteUserSession, verifyAdminSession } from '@/lib/auth-helpers';
 
 export async function checkAdminAuth() {
-    const cookieStore = await cookies();
-    const session = cookieStore.get(ADMIN_COOKIE_NAME);
-    return session?.value === 'authenticated';
+    return Boolean(await verifyAdminSession());
 }
 
 import { prisma } from '@/lib/prisma';
@@ -20,31 +15,6 @@ export async function loginAdmin(formData: FormData) {
         return { success: false, error: 'Email and password are required' };
     }
 
-    // Hardcoded admin credentials for quick access
-    const ADMIN_EMAIL = 'admin@gostarthub.com';
-    const ADMIN_PASSWORD = 'admin123';
-
-    if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
-        const cookieStore = await cookies();
-        cookieStore.set(ADMIN_COOKIE_NAME, 'authenticated', {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            maxAge: 60 * 60 * 24, // 1 day
-            path: '/',
-        });
-
-        return {
-            success: true,
-            user: {
-                id: 'admin-hardcoded',
-                email: ADMIN_EMAIL,
-                name: 'Admin',
-                role: 'admin',
-            }
-        };
-    }
-
-    // Fallback to database check for other admin users
     try {
         const user = await prisma.user.findUnique({
             where: { email },
@@ -54,7 +24,7 @@ export async function loginAdmin(formData: FormData) {
             return { success: false, error: 'Invalid email or password' };
         }
 
-        if (user.role !== 'admin') {
+        if (user.role.toUpperCase() !== 'ADMIN') {
             return { success: false, error: 'Unauthorized: Admin access only' };
         }
 
@@ -64,14 +34,7 @@ export async function loginAdmin(formData: FormData) {
             return { success: false, error: 'Invalid email or password' };
         }
 
-        const cookieStore = await cookies();
-        // Set cookie for server-side auth
-        cookieStore.set(ADMIN_COOKIE_NAME, 'authenticated', {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            maxAge: 60 * 60 * 24, // 1 day
-            path: '/',
-        });
+        await createUserSession(user.id);
 
         // Return user data to be stored in localStorage on client
         return {
@@ -90,6 +53,5 @@ export async function loginAdmin(formData: FormData) {
 }
 
 export async function logoutAdmin() {
-    const cookieStore = await cookies();
-    cookieStore.delete(ADMIN_COOKIE_NAME);
+    await deleteUserSession();
 }

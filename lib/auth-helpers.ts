@@ -118,6 +118,7 @@ export async function deleteUserSession() {
     cookieStore.delete('gostarthub_session');
     cookieStore.delete('gostarthub_user_id');
     cookieStore.delete('gostarthub_admin_session');
+    cookieStore.delete('gostarthub_mentor_session');
 }
 
 

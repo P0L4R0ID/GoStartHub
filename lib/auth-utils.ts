@@ -1,13 +1,11 @@
-import { cookies } from 'next/headers';
 import { prisma } from './prisma';
+import { verifyUserSession } from './auth-helpers';
 
 /**
- * Get user ID from authentication cookies
+ * Get the user ID from a verified session
  */
 export async function getUserIdFromCookies(): Promise<string | null> {
-    const cookieStore = await cookies();
-    const userId = cookieStore.get('gostarthub_user_id')?.value;
-    return userId || null;
+    return (await verifyUserSession())?.id ?? null;
 }
 
 /**
@@ -43,7 +41,7 @@ export async function requireAdmin(): Promise<string> {
     const userId = await requireAuth();
     const user = await getUserWithRole(userId);
 
-    if (!user || user.role !== 'ADMIN') {
+    if (user?.role.toUpperCase() !== 'ADMIN') {
         throw new Error('Admin access required');
     }
 
@@ -57,7 +55,7 @@ export async function requireMentor(): Promise<string> {
     const userId = await requireAuth();
     const user = await getUserWithRole(userId);
 
-    if (!user || user.role !== 'MENTOR') {
+    if (user?.role.toUpperCase() !== 'MENTOR') {
         throw new Error('Mentor access required');
     }
 

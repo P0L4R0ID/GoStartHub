@@ -49,8 +49,7 @@ export default function MentorDashboardPage() {
                     const data = await response.json();
                     if (data.role !== 'MENTOR') {
                         alert('Access denied. Only mentors can access this page.');
-                        router.push('dashboard');
-                        router.refresh();
+                        router.push('/dashboard');
                         return;
                     }
                     setUser({ ...session, role: data.role });
@@ -91,10 +90,13 @@ export default function MentorDashboardPage() {
         }
     };
 
-    const handleLogout = () => {
-        // Clear regular user session
+    const handleLogout = async () => {
+        const response = await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+        if (!response?.ok) {
+            alert('Sign-out failed. Please try again.');
+            return;
+        }
         localStorage.removeItem('dreamify_session');
-        document.cookie = 'gostarthub_user_id=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
         window.dispatchEvent(new Event('gostarthub:auth-change'));
         router.push('/');
     };

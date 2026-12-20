@@ -49,7 +49,8 @@ export default function MentorDashboardPage() {
                     const data = await response.json();
                     if (data.role !== 'MENTOR') {
                         alert('Access denied. Only mentors can access this page.');
-                        router.push('/dashboard');
+                        router.push('dashboard');
+                        router.refresh();
                         return;
                     }
                     setUser({ ...session, role: data.role });

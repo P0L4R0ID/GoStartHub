@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
+import { createUserSession } from '@/lib/auth-helpers';
 
 export async function POST(request: Request) {
     try {
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
         }
 
         // Set mentor session cookie
-        const cookieStore = cookies();
+        const cookieStore = await cookies();
         cookieStore.set('gostarthub_mentor_session', 'authenticated', {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
@@ -59,6 +60,8 @@ export async function POST(request: Request) {
             maxAge: 60 * 60 * 24 * 7, // 7 days
             path: '/',
         });
+
+        await createUserSession(user.id);
 
         // Remove password from response
         const { password: _, ...userWithoutPassword } = user;
